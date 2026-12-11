@@ -1,0 +1,38 @@
+# Web cache poisoning lab -- two-node cache + origin, ~20 minutes.
+# Everything local: the cache is nginx with an aggressive proxy cache, the
+# origin is a tiny Python server that copies unkeyed headers into body URLs.
+# The POC's live mode targets this pair; payloads are harmless markers.
+#
+# SETUP:
+#   1. python v5-poc\web-cache-poisoning-notes-poc.py --selftest
+#   2. docker compose up -d        (cache on :8099, origin internal)
+#   3. python v5-poc\web-cache-poisoning-notes-poc.py http://127.0.0.1:8099
+#      Expect: X-Forwarded-Host reflected and unkeyed -> the classic chain.
+#   4. Confirm the poison is stored: request the CSS URL from a browser
+#      (no special headers) and watch it inherit the injected host.
+#
+# HOW THE DISAGREEMENT IS BUILT (nginx.conf under cache/conf.d/):
+#   proxy_cache_path keys on $scheme$proxy_host$request_uri only --
+#   X-Forwarded-Host is NOT in the key. The origin (python -u app.py)
+#   renders <link href="http://$HTTP_X_FORWARDED_HOST/static/probe.css">.
+#   Cache keys without it, origin reflects it: every user after the poison
+#   request gets your host in the page body.
+#
+# WHAT THIS LAB TEACHES: the vulnerability is a contract dispute between
+# two components, and the probe that finds it is two requests, not a tool.
+services:
+  cache:
+    image: nginx:1.27-alpine
+    container_name: wcp-lab-cache
+    ports:
+      - "8099:80"
+    volumes:
+      - ./cache-conf:/etc/nginx/conf.d:ro
+  origin:
+    image: python:3.12-alpine
+    container_name: wcp-lab-origin
+    command: python -u /app/origin.py
+    volumes:
+      - ./origin:/app:ro
+    expose:
+      - "80"
